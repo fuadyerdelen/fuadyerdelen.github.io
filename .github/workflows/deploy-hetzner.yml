@@ -1,12 +1,12 @@
 name: Deploy to Hetzner (fuadyerdelen.de)
 
-# Uploads the static site to the Hetzner webhosting via FTPS on every push
-# to main. Only changed files are transferred (state file on the server).
+# Uploads the static site to the Hetzner webhosting via SFTP on every push
+# to main. (FTPS logged in fine but Hetzner reset the TLS data channel.)
 #
 # Required repository secrets (Settings → Secrets and variables → Actions):
-#   FTP_SERVER    e.g. www57.your-server.de
-#   FTP_USERNAME  FTP user from konsoleH
-#   FTP_PASSWORD  FTP password from konsoleH
+#   FTP_SERVER    www57.your-server.de
+#   FTP_USERNAME  FTP main user from konsoleH → LOGIN → (S)FTP/SSH
+#   FTP_PASSWORD  its password
 # Optional repository variable:
 #   FTP_SERVER_DIR  target folder, default "public_html/"
 
@@ -26,16 +26,23 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Upload via FTPS
-        uses: SamKirkland/FTP-Deploy-Action@v4.3.5
-        with:
-          server: ${{ secrets.FTP_SERVER }}
-          username: ${{ secrets.FTP_USERNAME }}
-          password: ${{ secrets.FTP_PASSWORD }}
-          protocol: ftps
-          server-dir: ${{ vars.FTP_SERVER_DIR || 'public_html/' }}
-          exclude: |
-            **/.git*
-            **/.git*/**
-            .github/**
-            README.md
+      - name: Install lftp
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq lftp
+
+      - name: Upload via SFTP
+        env:
+          FTP_SERVER: ${{ secrets.FTP_SERVER }}
+          FTP_USERNAME: ${{ secrets.FTP_USERNAME }}
+          LFTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
+          TARGET_DIR: ${{ vars.FTP_SERVER_DIR || 'public_html/' }}
+        run: |
+          lftp --env-password -u "$FTP_USERNAME" "sftp://$FTP_SERVER:22" -e "
+            set sftp:auto-confirm yes;
+            set net:max-retries 2;
+            set net:timeout 20;
+            mirror --reverse --verbose --parallel=4 \
+              --exclude-glob .git/ \
+              --exclude-glob .github/ \
+              --exclude-glob README.md \
+              ./ $TARGET_DIR;
+            bye"
